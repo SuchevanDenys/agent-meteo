@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Lansator Meteo Agent (macOS / Linux). Prima rulare pregătește totul (mediu virtual, dependențe, .env).
+#   ./meteo               chat interactiv (meniu de furnizori)
+#   ./meteo --once "Va ploua mâine la Suceava?"   [--provider gemini|mistral|ollama|lmstudio]
+#   ./meteo doctor        diagnostic (ce lipsește / ce nu merge)
+#   ./meteo test          teste unitare offline
+#   ./meteo eval [...]    evaluare (ex: ./meteo eval --provider ollama)
+#   ./meteo inspector     MCP Inspector pentru serverul MCP (necesită Node.js)
+#   ./meteo capture [...] capturi SVG în docs/screenshots
+#   ./meteo package       arhiva de predare dist/proiect-meteo.zip (fără secrete)
+set -e
+cd "$(dirname "$0")"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# 1) mediu virtual (Python >= 3.10)
+if [ ! -x .venv/bin/python ]; then
+  PY=""
+  for c in python3.13 python3.12 python3.11 python3.10 python3; do
+    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then PY="$c"; break; fi
+  done
+  if [ -z "$PY" ]; then
+    echo "Nu am găsit Python 3.10+. Instalează-l (macOS: brew install python@3.12; Linux: apt install python3)"; exit 1
+  fi
+  echo "Creez mediul virtual cu $($PY --version)..."
+  "$PY" -m venv .venv
+fi
+
+# 2) dependențe (se reinstalează doar dacă requirements.txt s-a schimbat)
+if command -v shasum >/dev/null 2>&1; then HASH="$(shasum requirements.txt | cut -d' ' -f1)"; else HASH="$(sha1sum requirements.txt | cut -d' ' -f1)"; fi
+if [ ! -f .venv/.deps_hash ] || [ "$(cat .venv/.deps_hash)" != "$HASH" ]; then
+  echo "Instalez dependențele..."
+  .venv/bin/python -m pip install -q --upgrade pip
+  .venv/bin/python -m pip install -q -r requirements.txt
+  echo "$HASH" > .venv/.deps_hash
+fi
+
+# 3) fișierul .env
+if [ ! -f .env ]; then
+  cp .env.example .env
+  echo "Am creat .env din .env.example. Completează GEMINI_API_KEY / MISTRAL_API_KEY sau pornește Ollama."
+fi
+
+export PYTHONWARNINGS=ignore PYTHONIOENCODING=utf-8
+case "${1:-}" in
+  doctor)    exec .venv/bin/python -m agent.doctor ;;
+  test)      exec .venv/bin/python -m evaluation.test_units ;;
+  eval)      shift; exec .venv/bin/python -m evaluation.run_eval "$@" ;;
+  inspector) exec npx -y @modelcontextprotocol/inspector .venv/bin/python mcp_server/server.py ;;
+  capture)   shift; exec .venv/bin/python scripts/capture.py "$@" ;;
+  package)   exec .venv/bin/python scripts/package.py ;;
+  *)         exec .venv/bin/python -m agent "$@" ;;
+esac
