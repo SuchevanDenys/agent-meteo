@@ -11,7 +11,7 @@ zilele săptămânii din răspuns.
   testat separat cu MCP Inspector.
 - **Robustețe**: `MAX_STEPS`, erorile instrumentelor returnate modelului ca date JSON, retry cu backoff exponențial
   și jitter, cache SQLite cu TTL.
-- **Evaluare proprie**: 12 cazuri cu rezultat așteptat + 15 teste unitare offline.
+- **Evaluare proprie**: 12 cazuri cu rezultat așteptat + 16 teste unitare offline.
 
 ---
 
@@ -43,7 +43,7 @@ Apoi completează în `.env` cel puțin o cheie cloud și/sau pornește un model
 |---|---|---|
 | Gemini (cloud) | cheie gratuită de la https://aistudio.google.com/apikey | `GEMINI_API_KEY`, `GEMINI_MODEL` |
 | Mistral (cloud) | cheie de la https://console.mistral.ai (plan activ) | `MISTRAL_API_KEY`, `MISTRAL_MODEL` |
-| Ollama (local) | `ollama pull qwen3.5:4b`, aplicația Ollama pornită | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_REASONING` |
+| Ollama (local) | `ollama pull qwen2.5:7b`, aplicația Ollama pornită | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_REASONING` |
 | LM Studio (local) | un model încărcat, *Developer → Start Server* | `LMSTUDIO_BASE_URL` (port configurabil), `LMSTUDIO_MODEL` |
 
 `./meteo doctor` arată ce furnizori funcționează, starea serverului MCP, a cache-ului, contextul modelului Ollama
@@ -95,7 +95,7 @@ Exemplu de ieșire (prescurtat):
 ╭──────────────────────────── Răspuns ────────────────────────────╮
 │ Da, mâine (vineri) va ploua slab la Suceava, cu o probabilitate │
 │ de 80%. Temperatura va fi între -0,8 °C și 1,9 °C.              │
-╰──────────────────────────────── ollama · qwen3.5:4b · 3 pași ───╯
+╰──────────────────────────────── ollama · qwen2.5:7b · 3 pași ───╯
 ╭─ Verificare ────────────────────────────────────────────────────╮
 │ ✓ 3/3 valori confirmate de datele instrumentelor                │
 ╰─────────────────────────────────────────────────────────────────╯
@@ -204,7 +204,7 @@ este exclus din arhiva de predare (`./meteo package` refuză arhivarea dacă gă
 | `PROVIDER` | `auto` | furnizorul implicit; `auto` = meniu + failover |
 | `PROVIDER_ORDER` | `gemini,mistral,ollama,lmstudio` | ordinea de preferință pentru `auto` |
 | `GEMINI_MODEL` / `MISTRAL_MODEL` | `gemini-3.5-flash-lite` / `mistral-small-latest` | modele cloud |
-| `OLLAMA_MODEL`, `OLLAMA_REASONING` | `qwen3.5:4b`, `none` | model local; „thinking” oprit = de ~50× mai rapid |
+| `OLLAMA_MODEL`, `OLLAMA_REASONING` | `qwen2.5:7b`, `none` | model local; „thinking” oprit = de ~50× mai rapid |
 | `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL` | `:11434/v1`, `:1234/v1` | adrese (și porturi) locale configurabile |
 | `MAX_STEPS` | `10` | apeluri maxime către model pentru o întrebare |
 | `VERIFY` | `1` | verificarea numerică |
@@ -216,7 +216,7 @@ este exclus din arhiva de predare (`./meteo package` refuză arhivarea dacă gă
 ## 7. Evaluare
 
 ```bash
-./meteo test                                   # 15 teste unitare offline
+./meteo test                                   # 16 teste unitare offline
 ./meteo eval --provider ollama                 # 12 cazuri, model local
 ./meteo eval --provider gemini --delay 4       # 12 cazuri, cloud (pauză pentru limitele gratuite)
 ./meteo eval --provider ollama --cases 2,3     # doar câteva cazuri

@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-EXCLUDE_DIRS = {".venv", ".cache", "__pycache__", "dist", ".git", ".idea", ".vscode", "node_modules"}
+EXCLUDE_DIRS = {".venv", ".cache", "__pycache__", "dist", ".git", ".idea", ".vscode", "node_modules", ".claude"}
 EXCLUDE_FILES = {".env", ".DS_Store"}
 SECRET = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_\-]{20,}|mstrl_[0-9A-Za-z_\-]{10,}|sk-[0-9A-Za-z]{20,}|hf_[0-9A-Za-z]{20,}")
 TEXT_EXT = {".py", ".md", ".json", ".txt", ".example", ".cmd", ".sh", ".svg", ".toml", ".cfg", ""}

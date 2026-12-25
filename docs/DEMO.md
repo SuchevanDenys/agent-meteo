@@ -2,7 +2,7 @@
 
 ## A. Pregătire (cu 10 minute înainte de înregistrare)
 
-1. Pornește Ollama și verifică modelul: `ollama list` trebuie să conțină `qwen3.5:4b`.
+1. Pornește Ollama și verifică modelul: `ollama list` trebuie să conțină `qwen2.5:7b`.
    Opțional, pentru întrebări cu mai multe orașe: `OLLAMA_CONTEXT_LENGTH=16384`, apoi repornește Ollama.
 2. Rulează diagnosticul și încălzește cache-ul (răspunsurile din demo vor fi mai rapide):
 
@@ -22,9 +22,9 @@
 | **0:30–1:20** | `.\meteo.cmd inspector` → Connect → Tools → List Tools; rulează `geocode` cu `Springfield` (ambiguous) și `get_forecast` cu `zile = 20` (eroare `invalid_input`) | „Serverul MCP e testat separat, fără agent. Erorile sunt date structurate cu `error_type`, nu excepții.” |
 | **1:20–1:45** | `.\meteo.cmd doctor` | „Doctorul verifică furnizorii (2 cloud, 2 locali), serverul MCP, cache-ul și că `.env.example` nu conține chei.” |
 | **1:45–2:45** | `.\meteo.cmd` → meniul de furnizori → Enter (auto) → *Unde e mai bine să fac o drumeție sâmbătă: Suceava, Brașov sau Cluj?* | Arată apelurile de instrumente în timp real, tabelele generate de cod, concluzia și panoul **Verificare** („X/Y valori confirmate”). |
-| **2:45–3:30** | `/provider` → alege **ollama** → *Va ploua mâine la Timișoara?* | „Același agent, model local de 4B prin Ollama; «thinking» oprit, deci răspunde în câteva secunde. A doua rulare vine din cache (eticheta `· cache`).” |
+| **2:45–3:30** | `/provider` → alege **ollama** → *Va ploua mâine la Timișoara?* | „Același agent, model local de 7B prin Ollama; «thinking» oprit, deci răspunde în câteva secunde. A doua rulare vine din cache (eticheta `· cache`).” |
 | **3:30–4:10** | În același chat: *Cum e vremea în Zorgonopolis?*, apoi *Ce temperatură medie a fost la Suceava în iulie 1900?*; `/verbose` înainte | „Loc inexistent → `not_found` returnat modelului ca date; dată înainte de 1940 → «Nu pot răspunde cu aceste date». Bucla nu se oprește la erori, iar `MAX_STEPS` o limitează.” |
-| **4:10–4:40** | `.\meteo.cmd test` | „15 teste offline, inclusiv MAX_STEPS, erori ca date, failover, backoff exponențial cu jitter și semnătura Gemini păstrată.” |
+| **4:10–4:40** | `.\meteo.cmd test` | „16 teste offline, inclusiv MAX_STEPS, erori ca date, failover, backoff exponențial cu jitter și semnătura Gemini păstrată.” |
 | **4:40–5:00** | `evaluation/results_ollama.md` și tabelul comparativ din `RAPORT.md` | „12 cazuri cu rezultat așteptat; local vs. cloud. Limitele: contextul mic al modelului local și cotele gratuite cloud.” |
 
 **Rezervă dacă un furnizor cloud dă 429/503 în timpul înregistrării:** arată-l, pentru că e chiar demonstrația
@@ -45,7 +45,7 @@ Toate capturile terminalului se generează automat, ca imagini SVG curate (lăț
 | `00a-inspector-tools.svg` | MCP Inspector (CLI): cele 4 instrumente | Raport §2, video 0:30 |
 | `00b-inspector-call.svg` | `geocode Springfield` → `ambiguous` | Raport §2 |
 | `01-doctor.svg` | diagnostic: furnizori, MCP, cache | Raport §2 / anexă |
-| `02-unit-tests.svg` | 15 teste offline trecute | Raport §4 |
+| `02-unit-tests.svg` | 16 teste offline trecute | Raport §4 |
 | `03-cloud-compare.svg` | Gemini, comparație 3 orașe, cu verificare | Raport §3 |
 | `04-local-forecast.svg` | Ollama, prognoză | Raport §4 (local) |
 | `05-history-average.svg` | istoric vs. medie | anexă |

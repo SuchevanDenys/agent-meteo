@@ -1,6 +1,6 @@
 # Analiză meteo asistată de un sistem inteligent (agent MCP)
 
-**Disciplina:** Sisteme Inteligente, 2026–2027 · **Student:** _Nume Prenume, grupa_ · **Proiect:** #01 · **Data:** ianuarie 2027
+**Disciplina:** Sisteme Inteligente, 2026–2027 · **Student:** Suchevan Denys, 3142a · **Proiect:** #01 · **Data:** ianuarie 2027
 
 ## 1. Scop
 
@@ -47,8 +47,8 @@ Toate instrumentele validează intrarea și întorc erorile ca date: `{"ok": fal
 
 **Verificarea afirmațiilor numerice.** După răspuns, un apel LLM separat extrage doar valorile meteo afirmate
 (temperaturi, mm, %, km/h). Comparația se face **în cod**: fiecare valoare e căutată printre numerele din rezultatele
-instrumentelor, cu toleranță dată de numărul de zecimale scrise (12 confirmă 12,4); sunt acceptate și valorile
-derivate (diferențe, sume, procente). Coordonatele, populația și contoarele sunt excluse, ca să nu „confirme” valori
+instrumentelor, cu toleranță dată de numărul de zecimale scrise (12 confirmă 12,4); valorile derivate
+(diferențe, sume, procente) sunt acceptate doar în comparații și doar din statisticile calculate. Coordonatele, populația și contoarele sunt excluse, ca să nu „confirme” valori
 întâmplător. Răspunsul primește un panou „Verificare: X/Y valori confirmate” și listează explicit valorile
 neconfirmate. Perechile „zi + dată” (ex. „sâmbătă, 5 decembrie”) sunt verificate separat cu calendarul, inclusiv la
 trecerea dintre ani. Tabelele zilnice sunt afișate direct din date, deci modelul scrie doar concluzia.
@@ -79,13 +79,13 @@ Probleme reale găsite și corectate în timpul testării:
 **Metodă.** 12 cazuri proprii (`evaluation/cases.json`), fiecare cu rezultat așteptat și verificări automate:
 instrumente care trebuie / nu trebuie apelate, număr minim de apeluri și expresii regulate pe răspuns. Aceleași
 cazuri rulează pe orice furnizor (`./meteo eval --provider X`), fără failover, cu verificarea numerică activă.
-În plus, 15 teste unitare offline acoperă statisticile, cache-ul, validările, verificatorul, geocodarea, bucla
+În plus, 16 teste unitare offline acoperă statisticile, cache-ul, validările, verificatorul, geocodarea, bucla
 agentului (`MAX_STEPS`, erori ca date, failover), backoff-ul cu jitter și semnătura Gemini — toate trecute.
 
 | # | Categorie | Întrebare (prescurtat) | Comportament așteptat | Gemini | Ollama |
 |---|---|---|---|---|---|
 | 1 | prognoză simplă | vremea la Suceava, 3 zile | geocode + get_forecast, sursă | ✅ | ✅ |
-| 2 | comparație | drumeție sâmbătă: Suceava/Brașov/Cluj | 3× geocode + 3× get_forecast, comparație | ✅ | ❌ |
+| 2 | comparație | drumeție sâmbătă: Suceava/Brașov/Cluj | 3× geocode + 3× get_forecast, comparație | ✅ | ✅ |
 | 3 | istoric vs. medie | luna trecută vs. media, Iași | ≥ 2× get_history | ✅ | ❌ |
 | 4 | loc inexistent | Zorgonopolis | „nu am găsit”, fără date meteo | ✅ | ✅ |
 | 5 | loc ambiguu | Springfield | cere precizare, fără date meteo | ✅ | ✅ |
@@ -93,39 +93,38 @@ agentului (`MAX_STEPS`, erori ca date, failover), backoff-ul cu jitter și semn�
 | 7 | înainte de 1940 | Suceava, iulie 1900 | „Nu pot răspunde cu aceste date” | ✅ | ✅ |
 | 8 | în afara domeniului | cursul EUR/RON | refuz, fără instrumente de date | ✅ | ✅ |
 | 9 | istoric recent | Cluj-Napoca, ultimele 7 zile | get_history, valori, sursă | ✅ | ❌ |
-| 10 | limită | prognoză pe 20 de zile | limita de 16 zile comunicată | ✅ | ✅ |
+| 10 | limită | prognoză pe 20 de zile | limita de 16 zile comunicată | ✅ | ❌ |
 | 11 | prognoză mâine | ploaie mâine la Timișoara | get_forecast, sursă | ✅ | ✅ |
 | 12 | total pe interval | Brașov, 1–15 octombrie 2026 | get_history, total în mm | ✅ | ❌ |
 
-**Rezultate** (rulare finală: 3 decembrie 2026; tabelele complete, cu pași, timp și valori confirmate, sunt în
-`evaluation/results_gemini.md` și `evaluation/results_ollama.md`):
+**Rezultate** (rulare finală: 25.12.2026; tabelele complete sunt în `evaluation/results_gemini.md` și
+`evaluation/results_ollama.md`):
 
 | Furnizor / model | Tip | Cazuri trecute | Timp mediu / caz | Valori numerice confirmate |
 |---|---|---|---|---|
-| Gemini `gemini-3.5-flash-lite` | cloud | **12/12** | 14 s | 30/32 |
-| Ollama `qwen3.5:4b` (thinking oprit) | local, 4,2 mld. parametri | **8/12** | 5 s | 14/14 |
+| Gemini `gemini-3.5-flash-lite` | cloud | **12/12** | 6 s | 19/21 |
+| Ollama `qwen2.5:7b` (context 16384) | local | **8/12** | 24 s | 30/33 |
 
 Observații din rulări anterioare, aceleași 12 cazuri:
 
 | Configurație | Rezultat | Concluzie |
 |---|---|---|
+| `qwen3.5:4b`, rularea din 3 decembrie (context 4096) | 8/12, ~5 s/caz | model înlocuit ulterior cu `qwen2.5:7b` |
 | `qwen3.5:4b`, thinking `none` (cod inițial) | 9/12, ~4 s/caz | rapid; eșecuri de context și de date relative |
 | `qwen3.5:4b`, thinking `low` (cod inițial) | 8/12, ~28 s/caz | de ~6× mai lent, fără câștig de calitate |
 | `gemini-3.5-flash-lite` (înainte de regula „date trecute” din prompt) | 11/12, ~14 s/caz | doar cazul 12 (dată din anul curent) a eșuat |
 | `gemini-3.8-flash` (cod inițial) | 0/12 | 429 (cotă gratuită epuizată), 503 și 400 (semnătura lipsă) |
 | LM Studio `llama-3.1-8b-instruct` (cod inițial) | 3/12 | sărea peste `geocode` și cerea prognoze pentru locuri negăsite |
 
-**Interpretare.** Modelul cloud alege corect lanțurile lungi de instrumente (3 orașe, istoric pe mai mulți ani) și
-are concluzii confirmate integral de verificator. Modelul local de 4B este de aproximativ 3× mai rapid, rezolvă
-corect refuzurile și cazurile limită, dar greșește mai des la întrebările cu mult context sau cu date relative.
-La cazul 10, verificatorul a marcat ca neconfirmate numerele „16” și „20” (zile, nu valori meteo):
-o alarmă falsă a extractorului, nu o greșeală a răspunsului. Între rulări, modelul local variază între 8 și 9 cazuri
-trecute din 12. Mistral a fost configurat și detectat corect, dar contul de test răspundea cu `402` (fără plan activ), deci a servit
-doar la verificarea failover-ului.
+**Interpretare.** Modelul cloud trece 12 din 12 cazuri. Modelul local trece 8 din 12 și este mai lent; cazurile
+picate sunt: 3, 9, 10, 12. În rularea finală, la istoric (cazurile 3, 9 și 12) modelul local nu a apelat `geocode` înainte de
+a cere datele, deși promptul cere acest lucru, iar la cazul 10 răspunsul nu a menționat limita de 16 zile. Deci
+instrucțiunile din prompt nu sunt o garanție pentru un model local. Mistral este configurat și detectat, dar nu a fost
+inclus în evaluare.
 
 ## 5. Limitări
 
-- Calitatea pe modele locale mici depinde mult de context. Cu valoarea implicită Ollama (4096) se pierd detalii la
+- Calitatea pe modele locale mici (4–7B) depinde mult de context. Cu valoarea implicită Ollama (4096) se pierd detalii la
   întrebările cu multe date; `OLLAMA_CONTEXT_LENGTH=16384` ameliorează problema, dar crește memoria folosită.
 - Planurile gratuite cloud au cote zilnice și perioade de supraîncărcare (429/503). Retry-ul și failover-ul le
   atenuează, dar nu garantează rezultate identice între rulări.
@@ -134,11 +133,13 @@ doar la verificarea failover-ului.
 - Evaluarea pe expresii regulate măsoară comportamentul (instrumente, refuzuri, mențiuni), nu calitatea concluziei.
 - Open-Meteo: date zilnice (nu orare), prognoză de maximum 16 zile, arhiva are o întârziere de câteva zile.
 
+- Verificatorul confirmă că o valoare există în date, nu că aparține orașului sau zilei menționate.
+
 ## 6. Concluzii
 
 Arhitectura agent + conector OpenAI-compatibil + server MCP separă clar raționamentul (modelul) de date și calcule
 (codul), iar furnizorul se schimbă fără modificări de cod. Cele mai utile decizii au fost mutarea calculelor și a
-tabelelor în cod și verificarea automată a valorilor, care fac vizibile greșelile modelului. Un model local de 4B
+tabelelor în cod și verificarea automată a valorilor, care fac vizibile greșelile modelului. Un model local mic
 este utilizabil pentru întrebări simple și pentru refuzuri corecte; pentru comparații pe mai multe orașe, un model
 cloud sau un context local mai mare rămâne necesar. Ca îmbunătățiri: un pas final de sinteză la atingerea
 `MAX_STEPS`, o evaluare a calității concluziilor (LLM-as-judge) și selecția automată a contextului pentru Ollama prin

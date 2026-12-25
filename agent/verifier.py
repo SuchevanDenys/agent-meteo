@@ -8,6 +8,7 @@ EXTRACT_PROMPT = """Ești un extractor de afirmații numerice. Primești un răs
 Extrage DOAR valorile numerice despre vreme/climă: temperaturi, precipitații (mm), probabilități (%),
 viteze de vânt, număr de zile ploioase, diferențe sau procente între valori.
 NU extrage: date calendaristice, ani, coordonate, numărul de zile cerut, numărul de orașe, ore.
+În `text` păstrează cuvintele care arată o comparație (ex. „cu 3 mm mai mult decât”).
 Dacă apare un interval ("între 10 și 15 °C") extrage două valori separate.
 Răspunde STRICT cu JSON, fără alt text:
 {"claims":[{"text":"fragment scurt din răspuns","value":"12.5","unit":"°C"}]}
@@ -38,7 +39,21 @@ def _decimals(value_str):
     return len(value_str.split(".")[1]) if "." in value_str else 0
 
 
-def check_claim(value_str, pool):
+# O valoare „derivată” e acceptată doar dacă fragmentul exprimă o comparație sau un calcul.
+COMPARE = re.compile(r"diferen|mai (mult|putin|cald|rece|ploios|uscat|mic|mare)|fata de|decat|in plus|in minus|total|peste medi|sub medi")
+
+
+def derivation_pool(evidence):
+    """Numerele din care se pot calcula valori derivate: doar statisticile (nu fiecare rând zilnic)."""
+    out = []
+    for ev in evidence:
+        if isinstance(ev, dict):
+            collect_numbers(ev.get("summary", {}), out)
+            collect_numbers([ev.get(k) for k in ("min", "max", "mean", "total") if k in ev], out)
+    return sorted(set(round(p, 3) for p in out))
+
+
+def check_claim(value_str, pool, derive_from=()):
     """Returnează 'direct', 'derivat' sau None (neconfirmat)."""
     try:
         v = float(value_str.replace(",", ".").replace("−", "-").strip())
@@ -51,11 +66,11 @@ def check_claim(value_str, pool):
         if abs(p - v) <= tol:
             return "direct"
 
-    if len(pool) <= 400:  # valori derivate: diferențe, sume, procente
+    if derive_from:  # valori derivate: diferențe, sume, procente
         tol_d = tol + 0.05
         av = abs(v)
-        for i, a in enumerate(pool):
-            for b in pool[i + 1:]:
+        for i, a in enumerate(derive_from):
+            for b in derive_from[i + 1:]:
                 if abs(abs(a - b) - av) <= tol_d or abs(a + b - v) <= tol_d:
                     return "derivat"
                 for x, y in ((a, b), (b, a)):
@@ -91,10 +106,12 @@ def verify_answer(llm, answer, evidence):
         collect_numbers(ev, pool)
     pool = sorted(set(round(p, 3) for p in pool))
 
+    stats = derivation_pool(evidence)
     results = []
     for c in claims:
         value = str(c.get("value", "")).strip()
-        status = check_claim(value, pool) if value else None
+        compare = COMPARE.search(_fara_diacritice(str(c.get("text", ""))))
+        status = check_claim(value, pool, stats if compare else ()) if value else None
         results.append({"text": c.get("text", ""), "value": value, "unit": c.get("unit", ""), "status": status})
 
     total = len(results)

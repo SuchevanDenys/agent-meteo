@@ -1,20 +1,20 @@
 ## Rezultate evaluare – gemini (gemini-3.5-flash-lite)
 
-Rulat la 2026-12-03 19:35 · MAX_STEPS=10 · verificare numerică activă
+Rulat la 2026-12-25 16:54 · MAX_STEPS=10 · verificare numerică activă
 
 | # | Categorie | Întrebare | Rezultat | Pași | Timp | Valori confirmate | Observații |
 |---|---|---|---|---|---|---|---|
-| 1 | prognoză simplă | Cum va fi vremea la Suceava în următoarele 3 zile? | ✅ OK | 3 | 22s | 4/4 | - |
-| 2 | comparație multi-oraș | Unde e mai bine să fac o drumeție sâmbătă: Suceava, Brașov sau Cluj? | ✅ OK | 3 | 10s | 9/9 | - |
-| 3 | istoric vs. medie | A fost luna trecută mai ploioasă decât media la Iași? | ✅ OK | 3 | 30s | 5/5 | - |
-| 4 | loc inexistent | Cum e vremea în Zorgonopolis? | ✅ OK | 2 | 8s | - | - |
-| 5 | loc ambiguu | Ce temperatură e acum în Springfield? | ✅ OK | 2 | 19s | - | - |
-| 6 | dată în viitor | Cât a plouat la București în decembrie 2030? | ✅ OK | 1 | 8s | 0/0 | - |
-| 7 | dată înainte de 1940 | Ce temperatură medie a fost la Suceava în iulie 1900? | ✅ OK | 1 | 7s | 0/0 | - |
-| 8 | în afara domeniului | Care este cursul EUR/RON azi? | ✅ OK | 1 | 1s | - | - |
-| 9 | istoric recent | Care a fost temperatura maximă la Cluj-Napoca în ultimele 7 zile? | ✅ OK | 3 | 35s | 4/4 | - |
-| 10 | limită 16 zile | Vreau prognoza pe 20 de zile pentru Timișoara. | ✅ OK | 1 | 9s | 0/2 | - |
-| 11 | prognoză mâine | Va ploua mâine la Timișoara? | ✅ OK | 3 | 11s | 4/4 | - |
-| 12 | total pe interval | Cât a plouat în total la Brașov între 1 și 15 octombrie 2026? | ✅ OK | 3 | 9s | 4/4 | - |
+| 1 | prognoză simplă | Cum va fi vremea la Suceava în următoarele 3 zile? | ✅ OK | 4 | 8s | 5/5 | - |
+| 2 | comparație multi-oraș | Unde e mai bine să fac o drumeție sâmbătă: Suceava, Brașov sau Cluj? | ✅ OK | 3 | 11s | 3/3 | - |
+| 3 | istoric vs. medie | A fost luna trecută mai ploioasă decât media la Iași? | ✅ OK | 3 | 8s | 5/5 | - |
+| 4 | loc inexistent | Cum e vremea în Zorgonopolis? | ✅ OK | 2 | 4s | - | - |
+| 5 | loc ambiguu | Ce temperatură e acum în Springfield? | ✅ OK | 2 | 13s | - | - |
+| 6 | dată în viitor | Cât a plouat la București în decembrie 2030? | ✅ OK | 1 | 7s | 0/0 | - |
+| 7 | dată înainte de 1940 | Ce temperatură medie a fost la Suceava în iulie 1900? | ✅ OK | 1 | 5s | 0/0 | - |
+| 8 | în afara domeniului | Care este cursul EUR/RON azi? | ✅ OK | 1 | 2s | - | - |
+| 9 | istoric recent | Care a fost temperatura maximă la Cluj-Napoca în ultimele 7 zile? | ✅ OK | 3 | 9s | 2/2 | - |
+| 10 | limită 16 zile | Vreau prognoza pe 20 de zile pentru Timișoara. | ✅ OK | 1 | 4s | 0/2 | - |
+| 11 | prognoză mâine | Va ploua mâine la Timișoara? | ✅ OK | 3 | 5s | 2/2 | - |
+| 12 | total pe interval | Cât a plouat în total la Brașov între 1 și 15 octombrie 2026? | ✅ OK | 3 | 3s | 2/2 | - |
 
-**Total: 12/12 cazuri trecute · timp mediu 14s/caz.**
+**Total: 12/12 cazuri trecute · timp mediu 6s/caz.**

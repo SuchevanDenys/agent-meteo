@@ -19,7 +19,7 @@ import openai  # noqa: E402
 from types import SimpleNamespace as NS  # noqa: E402
 
 from agent import llm_client  # noqa: E402
-from agent.core import Agent, assistant_message, calendar_extra, for_model  # noqa: E402
+from agent.core import Agent, assistant_message, calendar_extra, for_model, source_line  # noqa: E402
 from agent.verifier import check_claim, check_weekdays, collect_numbers  # noqa: E402
 
 
@@ -64,12 +64,22 @@ def test_verificator_numeric():
     collect_numbers(evidence, pool)
     assert check_claim("12.4", pool) == "direct"
     assert check_claim("12", pool) == "direct"        # rotunjit
-    assert check_claim("4.3", pool) == "derivat"       # 12.4 - 8.1
+    assert check_claim("4.3", pool) is None            # fără comparație nu se derivă
+    assert check_claim("4.3", pool, [8.1, 12.4]) == "derivat"
     assert check_claim("25.7", pool) is None           # inventat
     assert check_claim("abc", pool) is None
     pool2 = []
     collect_numbers([{"location": {"latitude": 47.63, "population": 92000}, "daily": [{"temp_max_c": 3.1}]}], pool2)
     assert pool2 == [3.1]                              # coordonatele nu „confirmă” valori
+
+
+def test_sursa_si_interval():
+    ev = [{"ok": True, "type": "forecast", "period": {"start": "2026-12-26", "end": "2026-12-28"}}]
+    assert source_line(ev) == "Date: Open-Meteo; interval: 2026-12-26 → 2026-12-28."
+    assert source_line([{"ok": False}]) == ""
+    geo = {"ok": True, "status": "unique", "location": {"name": "Suceava", "country": "România", "latitude": 47.63, "longitude": 26.25}}
+    ev[0]["location"] = {"latitude": 47.625, "longitude": 26.25}
+    assert "loc: Suceava, România;" in source_line([geo] + ev)
 
 
 def test_zile_saptamana():

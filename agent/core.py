@@ -160,6 +160,33 @@ NUDGE = ("Nu ai apelat niciun instrument, deci valorile nu sunt verificate. Dac�
          "de la utilizator, repetă exact răspunsul anterior.")
 
 
+def place_names(evidence) -> list:
+    """Locurile pentru care s-au cerut efectiv date (coordonatele din geocode potrivite cu cele ale datelor)."""
+    found = [e["location"] for e in evidence if isinstance(e, dict) and e.get("status") == "unique" and e.get("location")]
+    used = [e.get("location") or {} for e in evidence
+            if isinstance(e, dict) and e.get("ok") and e.get("type") in ("forecast", "history")]
+    names = []
+    for g in found:
+        near = any(abs(g["latitude"] - u.get("latitude", 999)) + abs(g["longitude"] - u.get("longitude", 999)) < 0.5
+                   for u in used)
+        label = ", ".join(x for x in (g.get("name"), g.get("country")) if x)
+        if near and label not in names:
+            names.append(label)
+    return names
+
+
+def source_line(evidence) -> str:
+    """Sursa și intervalul datelor, scrise în cod ca să nu depindă de model."""
+    periods = [e["period"] for e in evidence
+               if isinstance(e, dict) and e.get("ok") and e.get("type") in ("forecast", "history") and e.get("period")]
+    if not periods:
+        return ""
+    spans = sorted({f"{p['start']} → {p['end']}" for p in periods})
+    places = place_names(evidence)
+    where = "; loc: " + ", ".join(places) if places else ""
+    return "Date: Open-Meteo" + where + "; interval: " + ", ".join(spans) + "."
+
+
 @dataclass
 class AgentResult:
     answer: str                    # răspuns complet (cu notele de verificare atașate)
@@ -294,6 +321,10 @@ class Agent:
             weekday_warning = check_weekdays(answer).strip()  # zilele săptămânii, verificate în cod
             if weekday_warning:
                 final += "\n\n" + weekday_warning
+        source = source_line(evidence)
+        if source and not hit_limit:
+            answer += "\n\n" + source
+            final += "\n\n" + source
         return AgentResult(final, answer, steps, tool_calls, evidence, verification, weekday_warning,
                            hit_limit, 0.0, llm.name, llm.model)
 
