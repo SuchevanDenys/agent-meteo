@@ -38,6 +38,7 @@ REGULI:
 2. Apelează întâi `geocode` pentru fiecare loc. Statusuri:
    - "unique": continuă;
    - "ambiguous": NU alege singur; listează variantele (nume, regiune, țară) și cere utilizatorului să precizeze;
+     dacă utilizatorul a precizat deja regiunea, nu mai întreba: folosește coordonatele candidatului din acea regiune;
    - "confirm": locul există doar în altă țară; întreabă utilizatorul dacă a vrut acel loc și NU continua până nu confirmă
      (după confirmare apelează geocode cu `tara` = codul țării, ex. UA);
    - eroare "not_found": spune clar că locul nu a fost găsit și nu apela alte instrumente pentru el.
@@ -158,6 +159,8 @@ def assistant_message(msg, step: int) -> dict:
 NUDGE = ("Nu ai apelat niciun instrument, deci valorile nu sunt verificate. Dacă întrebarea cere date meteo, "
          "apelează acum instrumentele (începe cu geocode). Dacă nu e o întrebare meteo sau ai nevoie de o precizare "
          "de la utilizator, repetă exact răspunsul anterior.")
+NUDGE_GEOCODE = ("Cererea de date a fost respinsă pentru că nu ai apelat `geocode`. Apelează acum `geocode` cu numele locului "
+                 "din întrebare, apoi repetă cererea cu coordonatele primite. Nu cere coordonate utilizatorului.")
 
 
 def place_names(evidence) -> list:
@@ -281,11 +284,13 @@ class Agent:
             if not msg.tool_calls:
                 answer = msg.content or ""
                 # Modelele mici răspund uneori „din memorie”, fără niciun instrument: le reamintim o singură dată
-                # regula 1, doar dacă mai există pași disponibili.
-                if (not tool_calls and not nudged and steps < self.max_steps
-                        and not answer.lstrip().lower().startswith("nu pot răspunde")):
+                # regula 1, doar dacă mai există pași disponibili. La fel dacă renunță după coordonate respinse.
+                rejected = bool(evidence) and evidence[-1].get("error_type") == "not_geocoded"
+                from_memory = not tool_calls and not answer.lstrip().lower().startswith("nu pot răspunde")
+                if (rejected or from_memory) and not nudged and steps < self.max_steps:
                     nudged = True
-                    messages += [{"role": "assistant", "content": answer}, {"role": "user", "content": NUDGE}]
+                    messages += [{"role": "assistant", "content": answer},
+                                 {"role": "user", "content": NUDGE_GEOCODE if rejected else NUDGE}]
                     continue
                 break
 

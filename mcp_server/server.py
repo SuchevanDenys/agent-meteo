@@ -32,14 +32,16 @@ def geocode(oras: str, tara: str | None = None) -> dict:
 @mcp.tool()
 def get_forecast(lat: float, lon: float, zile: int) -> dict:
     """Prognoza meteo zilnică pentru următoarele `zile` zile (1-16): temperaturi, precipitații,
-    probabilitate de ploaie, vânt. Include și un `summary` calculat în cod."""
+    probabilitate de ploaie, vânt. Include și un `summary` calculat în cod.
+    `lat` și `lon` trebuie să vină din rezultatul `geocode`; altfel întoarce eroarea 'not_geocoded'."""
     return weather_api.get_forecast(lat, lon, zile)
 
 
 @mcp.tool()
 def get_history(lat: float, lon: float, data_start: str, data_end: str) -> dict:
     """Date meteo istorice zilnice (de la 1940-01-01 până în urmă cu câteva zile).
-    Datele sunt în format YYYY-MM-DD, interval maxim 366 zile. Include `summary` calculat în cod."""
+    Datele sunt în format YYYY-MM-DD, interval maxim 366 zile. Include `summary` calculat în cod.
+    `lat` și `lon` trebuie să vină din rezultatul `geocode`; altfel întoarce eroarea 'not_geocoded'."""
     return weather_api.get_history(lat, lon, data_start, data_end)
 
 

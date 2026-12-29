@@ -55,6 +55,53 @@ def _temp(v):
     return Text(f"{v:.1f}", style=style)
 
 
+# ---------------------------------------------------------------- comune pentru terminal și interfața grafică
+def place_label(places, lat, lon):
+    """Numele locului cel mai apropiat din `places` [(lat, lon, nume)], sau coordonatele."""
+    best = min(places, key=lambda p: abs(p[0] - lat) + abs(p[1] - lon), default=None)
+    if best and abs(best[0] - lat) + abs(best[1] - lon) < 0.5:
+        return best[2]
+    return f"{lat:.2f}, {lon:.2f}"
+
+
+def describe_tool(name, args, res, places):
+    """Descrie un apel de instrument: (nivel 'ok' | 'warn' | 'error', subiect, detaliu). Reține în `places` locurile geocodate."""
+    if not res.get("ok", True):
+        return "error", args.get("oras") or args.get("lat", ""), res.get("error", "eroare")
+    if name == "geocode":
+        found = [res["location"]] if res.get("location") else res.get("candidates", [])
+        places += [(p["latitude"], p["longitude"], p["name"]) for p in found]
+        what = args.get("oras", "")
+        if res.get("status") == "unique":
+            loc = res["location"]
+            return "ok", what, ", ".join(x for x in (loc["name"], loc.get("admin1"), loc.get("country")) if x)
+        if res.get("status") == "ambiguous":
+            return "warn", what, f"ambiguu ({len(found)} variante)"
+        return "warn", what, f"doar în {found[0].get('country')} — cer confirmare"
+    if name in ("get_forecast", "get_history"):
+        p, loc = res.get("period") or {}, res.get("location") or {}
+        kind = "prognoză" if name == "get_forecast" else "istoric"
+        return ("ok", place_label(places, loc.get("latitude", 0), loc.get("longitude", 0)),
+                f"{kind} {p.get('start')} → {p.get('end')}")
+    if name == "summarize_series":
+        return ("ok", f"{res.get('count')} valori",
+                f"min {res.get('min')} · max {res.get('max')} · medie {res.get('mean')} · total {res.get('total')}")
+    return "ok", "", ""
+
+
+def unique_series(evidence):
+    """Rezultatele get_forecast / get_history reușite, fără repetări (același loc și interval)."""
+    out = {}
+    for ev in evidence:
+        if not isinstance(ev, dict) or not ev.get("ok") or ev.get("type") not in ("forecast", "history"):
+            continue
+        loc, per = ev.get("location") or {}, ev.get("period") or {}
+        key = (ev["type"], round(loc.get("latitude") or 0, 2), round(loc.get("longitude") or 0, 2),
+               per.get("start"), per.get("end"))
+        out.setdefault(key, ev)
+    return list(out.values())
+
+
 class UI:
     def __init__(self, verbose=False):
         self.console = make_console()
@@ -142,47 +189,14 @@ class UI:
         elif kind == "tool":
             self._print_tool(*args)
 
-    def _label(self, lat, lon):
-        best = min(self.places, key=lambda p: abs(p[0] - lat) + abs(p[1] - lon), default=None)
-        if best and abs(best[0] - lat) + abs(best[1] - lon) < 0.5:
-            return best[2]
-        return f"{lat:.2f}, {lon:.2f}"
-
     def _print_tool(self, name, args, res):
+        level, what, detail = describe_tool(name, args, res, self.places)
+        mark, style = {"ok": ("[green]✓[/green]", ""), "warn": ("[yellow]![/yellow]", "yellow"),
+                       "error": ("[red]✗[/red]", "red")}[level]
+        if style:
+            detail = f"[{style}]{detail}[/{style}]"
         cache = " [dim]· cache[/dim]" if res.get("cached") else ""
-        if not res.get("ok", True):
-            detail, mark = f"[red]{res.get('error', 'eroare')}[/red]", "[red]✗[/red]"
-        else:
-            mark = "[green]✓[/green]"
-            if name == "geocode":
-                st = res.get("status")
-                if st == "unique":
-                    loc = res["location"]
-                    label = ", ".join(x for x in (loc["name"], loc.get("admin1"), loc.get("country")) if x)
-                    self.places.append((loc["latitude"], loc["longitude"], loc["name"]))
-                    detail = label
-                elif st == "ambiguous":
-                    detail, mark = f"[yellow]ambiguu ({len(res['candidates'])} variante)[/yellow]", "[yellow]![/yellow]"
-                else:
-                    c = res["candidates"][0]
-                    detail, mark = f"[yellow]doar în {c.get('country')} — cer confirmare[/yellow]", "[yellow]![/yellow]"
-                what = args.get("oras", "")
-            elif name in ("get_forecast", "get_history"):
-                p = res.get("period") or {}
-                loc = res.get("location") or {}
-                lbl = self._label(loc.get("latitude", 0), loc.get("longitude", 0))
-                what = lbl
-                kind = "prognoză" if name == "get_forecast" else "istoric"
-                detail = f"{kind} {p.get('start')} → {p.get('end')}"
-            elif name == "summarize_series":
-                what = f"{res.get('count')} valori"
-                detail = f"min {res.get('min')} · max {res.get('max')} · medie {res.get('mean')} · total {res.get('total')}"
-            else:
-                what, detail = "", ""
-        if not res.get("ok", True):
-            what = args.get("oras") or args.get("lat", "")
-        line = f"{mark} [bold]{name}[/bold] {what} [dim]→[/dim] {detail}{cache}"
-        self.console.print(line)
+        self.console.print(f"{mark} [bold]{name}[/bold] {what} [dim]→[/dim] {detail}{cache}")
         if self.verbose:
             self.console.print(f"  [dim]{args}[/dim]")
 
@@ -198,21 +212,12 @@ class UI:
         self.show_verification(res)
 
     def show_tables(self, evidence):
-        seen = set()
-        for ev in evidence:
-            if not isinstance(ev, dict) or not ev.get("ok") or ev.get("type") not in ("forecast", "history"):
-                continue
-            loc, per = ev.get("location") or {}, ev.get("period") or {}
-            key = (ev["type"], round(loc.get("latitude") or 0, 2), round(loc.get("longitude") or 0, 2),
-                   per.get("start"), per.get("end"))
-            if key in seen:
-                continue
-            seen.add(key)
+        for ev in unique_series(evidence):
             self._table(ev)
 
     def _table(self, ev):
         loc, per = ev.get("location") or {}, ev.get("period") or {}
-        label = self._label(loc.get("latitude") or 0, loc.get("longitude") or 0)
+        label = place_label(self.places, loc.get("latitude") or 0, loc.get("longitude") or 0)
         kind = "Prognoză" if ev["type"] == "forecast" else "Istoric"
         title = f"{label} · {kind} {per.get('start')} → {per.get('end')}"
         rows = ev.get("daily")

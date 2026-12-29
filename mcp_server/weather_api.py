@@ -145,6 +145,22 @@ def _search_places(oras, country=None):
     return cands, cached
 
 
+# Coordonatele returnate de geocode în procesul curent: singurele acceptate de get_forecast / get_history.
+COORD_TOLERANCE = 0.01  # ~1 km: modelul poate rotunji coordonatele la 2 zecimale
+_geocoded = set()
+
+
+def _remember(places):
+    _geocoded.update((p["latitude"], p["longitude"]) for p in places)
+
+
+def _check_geocoded(lat, lon):
+    if any(abs(lat - a) <= COORD_TOLERANCE and abs(lon - b) <= COORD_TOLERANCE for a, b in _geocoded):
+        return None
+    return _err("not_geocoded", f"Coordonatele ({lat}, {lon}) nu provin din geocode. Apelează întâi geocode pentru acest loc, "
+                                "apoi folosește exact latitude și longitude din rezultat.")
+
+
 def _pick(cands, oras):
     """Alege locul potrivit dintre candidați. Returnează (loc, None) sau (None, variante_ambigue)."""
     exact = [c for c in cands if _norm(c["name"] or "") == _norm(oras)] or cands[:1]
@@ -186,14 +202,17 @@ def geocode(oras, tara=None):
 
     chosen, ambiguous = _pick(cands, oras)
     if ambiguous:
+        _remember(ambiguous)  # după precizare („Springfield, Illinois”), agentul folosește unul dintre candidați
         return {
             "ok": True,
             "status": "ambiguous",
-            "message": "Există mai multe locații cu acest nume. Cere utilizatorului să precizeze țara sau regiunea.",
+            "message": ("Există mai multe locații cu acest nume. Cere utilizatorului să precizeze țara sau regiunea. "
+                        "Dacă a precizat-o deja, nu mai întreba: folosește coordonatele candidatului potrivit."),
             "candidates": ambiguous,
             "source": SOURCE,
         }
 
+    _remember([chosen])
     outside_default = bool(DEFAULT_COUNTRY) and not explicit and not in_default
     if outside_default and chosen["population"] < BIG_CITY_POPULATION:
         return {
@@ -245,6 +264,9 @@ def get_forecast(lat, lon, zile):
     zile = zile_int
     if zile < 1 or zile > MAX_FORECAST_DAYS:
         return _err("invalid_input", f"'zile' trebuie să fie între 1 și {MAX_FORECAST_DAYS}. Prognoza nu poate depăși {MAX_FORECAST_DAYS} zile.")
+    bad = _check_geocoded(lat, lon)
+    if bad:
+        return bad
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),
@@ -305,6 +327,9 @@ def get_history(lat, lon, data_start, data_end):
     if (end - start).days + 1 > MAX_HISTORY_DAYS:
         return _err("invalid_input", f"Interval prea lung (max {MAX_HISTORY_DAYS} zile per apel).")
 
+    bad = _check_geocoded(lat, lon)
+    if bad:
+        return bad
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),

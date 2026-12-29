@@ -53,7 +53,7 @@ def main():
     v = sys.version_info
     add("Python", v >= (3, 10), f"{v.major}.{v.minor}.{v.micro}", "Ai nevoie de Python 3.10+ (python.org)")
 
-    for pkg in ("mcp", "openai", "httpx", "dotenv", "rich"):
+    for pkg in ("mcp", "openai", "httpx", "dotenv", "rich", "streamlit"):
         try:
             m = importlib.import_module(pkg)
             add(f"Pachet {pkg}", True, getattr(m, "__version__", "instalat"))

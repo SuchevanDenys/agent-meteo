@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Lansator Meteo Agent (macOS / Linux). Prima rulare pregătește totul (mediu virtual, dependențe, .env).
 #   ./meteo               chat interactiv (meniu de furnizori)
+#   ./meteo gui           interfața grafică în browser (pornește și Ollama, dacă e instalat)
 #   ./meteo --once "Va ploua mâine la Suceava?"   [--provider gemini|mistral|ollama|lmstudio]
 #   ./meteo doctor        diagnostic (ce lipsește / ce nu merge)
 #   ./meteo test          teste unitare offline
@@ -42,6 +43,11 @@ fi
 
 export PYTHONWARNINGS=ignore PYTHONIOENCODING=utf-8
 case "${1:-}" in
+  gui)
+    shift
+    # dacă Ollama rulează deja, a doua pornire se oprește singură
+    if command -v ollama >/dev/null 2>&1; then OLLAMA_CONTEXT_LENGTH="${OLLAMA_CONTEXT_LENGTH:-16384}" ollama serve >/dev/null 2>&1 & fi
+    exec .venv/bin/python -m streamlit run agent/gui.py "$@" ;;
   doctor)    exec .venv/bin/python -m agent.doctor ;;
   test)      exec .venv/bin/python -m evaluation.test_units ;;
   eval)      shift; exec .venv/bin/python -m evaluation.run_eval "$@" ;;

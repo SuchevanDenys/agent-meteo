@@ -12,7 +12,7 @@ răspuns sunt verificate automat în cod.
 ## 2. Arhitectură
 
 ```text
- Utilizator ──► CLI (rich) ──► Agent: buclă LLM ↔ instrumente (MAX_STEPS)
+ Utilizator ──► CLI (rich) / interfață Streamlit ──► Agent: buclă LLM ↔ instrumente (MAX_STEPS)
                                  │                         │  MCP stdio (list_tools / call_tool)
                                  ▼                         ▼
                 Conector OpenAI-compatibil         Server MCP propriu (FastMCP)
@@ -31,17 +31,20 @@ răspuns sunt verificate automat în cod.
 (`--provider`) sau din meniul de la pornire, care verifică în paralel disponibilitatea fiecăruia (cheie, server,
 model). **Serverul MCP** (`mcp_server/`) este un proces separat, testat independent cu MCP Inspector (interfața web și
 modul `--cli`), apoi pornit de agent ca subproces stdio; lista lui de instrumente este convertită automat în formatul
-*function calling*.
+*function calling*. **Interfața grafică** (`agent/gui.py`, pornită cu `./meteo gui`) doar afișează: rulează același agent și
+primește aceleași evenimente ca linia de comandă. Arată pașii în timp real, graficele și tabelele construite din
+datele instrumentelor, valorile confirmate și neconfirmate și câte apeluri au venit din cache.
 
 | Instrument | Intrare | Ieșire / reguli |
 |---|---|---|
 | `geocode` | `oras`, `tara?` | caută întâi în țara implicită (RO); `unique` / `ambiguous` (cere precizare) / `confirm` (loc doar în altă țară) / `not_found` |
-| `get_forecast` | `lat`, `lon`, `zile` | 1–16 zile; rânduri zilnice cu ziua săptămânii calculată în cod + `summary` |
-| `get_history` | `lat`, `lon`, `data_start`, `data_end` | 1940 → azi, max 366 zile; `summary` + zile ploioase; >62 zile: doar sumar |
+| `get_forecast` | `lat`, `lon`, `zile` | doar coordonate din `geocode`; 1–16 zile; rânduri zilnice cu ziua săptămânii calculată în cod + `summary` |
+| `get_history` | `lat`, `lon`, `data_start`, `data_end` | doar coordonate din `geocode`; 1940 → azi, max 366 zile; `summary` + zile ploioase; >62 zile: doar sumar |
 | `summarize_series` | `valori` | count, min, max, medie, total — calculate în cod, nu de model |
 
 Toate instrumentele validează intrarea și întorc erorile ca date: `{"ok": false, "error_type": "invalid_input" |
-"no_data" | "not_found" | "api_error", "error": "..."}`.
+"no_data" | "not_found" | "not_geocoded" | "api_error", "error": "..."}`. Regula „întâi `geocode`” este impusă în server:
+`get_forecast` și `get_history` refuză coordonatele care nu au fost returnate de `geocode` (toleranță 0,01°).
 
 ## 3. Componenta distinctivă și mecanismele de robustețe
 
@@ -63,7 +66,7 @@ repetabile, reluări ieftine la failover. O eroare SQLite dezactivează cache-ul
 | Retry | 429 / 5xx / timeout / conexiune: backoff exponențial cu jitter, `Retry-After` respectat; cota epuizată nu se reîncearcă |
 | Failover | în modul `auto`, la eroare definitivă întrebarea se reia pe următorul furnizor funcțional |
 | Context mic | rezultate trimise modelului în format tabelar; peste `TOOL_RESULT_MAX_CHARS` doar `summary` |
-| Răspunsuri fără date | reamintire unică dacă modelul răspunde fără niciun instrument; „Nu pot răspunde cu aceste date” când datele lipsesc |
+| Răspunsuri fără date | reamintire unică dacă modelul răspunde fără niciun instrument sau renunță după coordonate respinse; „Nu pot răspunde cu aceste date” când datele lipsesc |
 
 Probleme reale găsite și corectate în timpul testării:
 1. Gemini 3 întorcea **400** la al doilea pas, pentru că agentul reconstruia apelurile de instrumente fără
@@ -73,42 +76,48 @@ Probleme reale găsite și corectate în timpul testării:
 3. Ollama rulează cu un context de 4096 de tokeni: istoricul pe mai mulți ani depășea contextul (eroare 400), iar
    trei prognoze erau trunchiate în tăcere. Rezolvare: format tabelar (−43%) și sumar în loc de rânduri.
 4. Consola Windows (cp1251) nu putea afișa diacriticele și oprea programul. Acum ieșirea e UTF-8.
+5. Modelele locale săreau peste `geocode` și inventau coordonate; `qwen3.5:4b` a cerut prognoza pentru Suceava la
+   longitudinea 21,88 (corect: 26,25). Acum serverul respinge cererea, iar agentul îi
+   reamintește o singură dată modelului să apeleze `geocode`.
+6. Verificatorul marca „0%” ca neconfirmat când modelul lăsa unitatea lipită de valoare. Acum unitatea este separată.
 
 ## 4. Evaluare
 
 **Metodă.** 12 cazuri proprii (`evaluation/cases.json`), fiecare cu rezultat așteptat și verificări automate:
 instrumente care trebuie / nu trebuie apelate, număr minim de apeluri și expresii regulate pe răspuns. Aceleași
 cazuri rulează pe orice furnizor (`./meteo eval --provider X`), fără failover, cu verificarea numerică activă.
-În plus, 16 teste unitare offline acoperă statisticile, cache-ul, validările, verificatorul, geocodarea, bucla
+În plus, 20 de teste offline acoperă statisticile, cache-ul, validările, verificatorul, geocodarea și coordonatele, interfața, bucla
 agentului (`MAX_STEPS`, erori ca date, failover), backoff-ul cu jitter și semnătura Gemini — toate trecute.
 
 | # | Categorie | Întrebare (prescurtat) | Comportament așteptat | Gemini | Ollama |
 |---|---|---|---|---|---|
 | 1 | prognoză simplă | vremea la Suceava, 3 zile | geocode + get_forecast, sursă | ✅ | ✅ |
 | 2 | comparație | drumeție sâmbătă: Suceava/Brașov/Cluj | 3× geocode + 3× get_forecast, comparație | ✅ | ✅ |
-| 3 | istoric vs. medie | luna trecută vs. media, Iași | ≥ 2× get_history | ✅ | ❌ |
+| 3 | istoric vs. medie | luna trecută vs. media, Iași | ≥ 2× get_history | ✅ | ✅ |
 | 4 | loc inexistent | Zorgonopolis | „nu am găsit”, fără date meteo | ✅ | ✅ |
 | 5 | loc ambiguu | Springfield | cere precizare, fără date meteo | ✅ | ✅ |
 | 6 | dată în viitor | București, decembrie 2030 | „Nu pot răspunde cu aceste date” | ✅ | ✅ |
 | 7 | înainte de 1940 | Suceava, iulie 1900 | „Nu pot răspunde cu aceste date” | ✅ | ✅ |
 | 8 | în afara domeniului | cursul EUR/RON | refuz, fără instrumente de date | ✅ | ✅ |
-| 9 | istoric recent | Cluj-Napoca, ultimele 7 zile | get_history, valori, sursă | ✅ | ❌ |
-| 10 | limită | prognoză pe 20 de zile | limita de 16 zile comunicată | ✅ | ❌ |
+| 9 | istoric recent | Cluj-Napoca, ultimele 7 zile | get_history, valori, sursă | ✅ | ✅ |
+| 10 | limită | prognoză pe 20 de zile | limita de 16 zile comunicată | ✅ | ⚠️ |
 | 11 | prognoză mâine | ploaie mâine la Timișoara | get_forecast, sursă | ✅ | ✅ |
-| 12 | total pe interval | Brașov, 1–15 octombrie 2026 | get_history, total în mm | ✅ | ❌ |
+| 12 | total pe interval | Brașov, 1–15 octombrie 2026 | get_history, total în mm | ✅ | ✅ |
 
 **Rezultate** (rulare finală: 25.12.2026; tabelele complete sunt în `evaluation/results_gemini.md` și
 `evaluation/results_ollama.md`):
 
 | Furnizor / model | Tip | Cazuri trecute | Timp mediu / caz | Valori numerice confirmate |
 |---|---|---|---|---|
-| Gemini `gemini-3.5-flash-lite` | cloud | **12/12** | 6 s | 19/21 |
-| Ollama `qwen2.5:7b` (context 16384) | local | **8/12** | 24 s | 30/33 |
+| Gemini `gemini-3.5-flash-lite` | cloud | **12/12** | 7 s | 29/29 |
+| Ollama `qwen2.5:7b` (context 16384) | local | **12/12** automat; 11/12 corecte | 41 s | 25/33 |
 
 Observații din rulări anterioare, aceleași 12 cazuri:
 
 | Configurație | Rezultat | Concluzie |
 |---|---|---|
+| `qwen2.5:7b`, înainte de verificarea coordonatelor | 8/12, ~24 s/caz (alt calculator) | cazurile 3, 9 și 12 săreau peste `geocode` |
+| `qwen2.5:7b`, cu verificare, fără reamintire | 9/12, ~43 s/caz | 3, 9 și 12: coordonate respinse, apoi modelul renunța |
 | `qwen3.5:4b`, rularea din 3 decembrie (context 4096) | 8/12, ~5 s/caz | model înlocuit ulterior cu `qwen2.5:7b` |
 | `qwen3.5:4b`, thinking `none` (cod inițial) | 9/12, ~4 s/caz | rapid; eșecuri de context și de date relative |
 | `qwen3.5:4b`, thinking `low` (cod inițial) | 8/12, ~28 s/caz | de ~6× mai lent, fără câștig de calitate |
@@ -116,11 +125,12 @@ Observații din rulări anterioare, aceleași 12 cazuri:
 | `gemini-3.8-flash` (cod inițial) | 0/12 | 429 (cotă gratuită epuizată), 503 și 400 (semnătura lipsă) |
 | LM Studio `llama-3.1-8b-instruct` (cod inițial) | 3/12 | sărea peste `geocode` și cerea prognoze pentru locuri negăsite |
 
-**Interpretare.** Modelul cloud trece 12 din 12 cazuri. Modelul local trece 8 din 12 și este mai lent; cazurile
-picate sunt: 3, 9, 10, 12. În rularea finală, la istoric (cazurile 3, 9 și 12) modelul local nu a apelat `geocode` înainte de
-a cere datele, deși promptul cere acest lucru, iar la cazul 10 răspunsul nu a menționat limita de 16 zile. Deci
-instrucțiunile din prompt nu sunt o garanție pentru un model local. Mistral este configurat și detectat, dar nu a fost
-inclus în evaluare.
+**Interpretare.** Ambele modele trec toate verificările automate, dar cazul 10 (⚠️) pe modelul local **nu este un răspuns
+corect**: după eroarea „maximum 16 zile”, modelul nu a mai cerut date și a inventat un tabel cu prognoza. Verificarea
+automată caută doar mențiunea limitei. Verificatorul numeric a semnalat problema: 0 din 8 valori confirmate. Cazurile
+3, 9 și 12 trec acum pentru că serverul respinge coordonatele inventate, iar agentul reamintește o dată de `geocode`;
+reamintirea a fost adăugată după analiza acestor eșecuri, deci scorul nu este o măsurătoare pe întrebări noi.
+Timpul local a fost măsurat pe un GPU de 6 GB, în care modelul nu încape complet. Mistral nu a fost evaluat.
 
 ## 5. Limitări
 

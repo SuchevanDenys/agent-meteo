@@ -73,6 +73,12 @@ def test_verificator_numeric():
     assert pool2 == [3.1]                              # coordonatele nu „confirmă” valori
 
 
+def test_verificator_unitate_lipita_de_valoare():
+    assert check_claim("0%", [0.0]) == check_claim("12.4 °C", [12.4]) == check_claim("-3,5 mm", [-3.5]) == "direct"
+    assert check_claim("12.4 °C", [13.0]) is None and check_claim("%", [0.0]) is None
+    assert check_claim("10-15 °C", [10.0, 15.0]) is None  # un interval nu e o singură valoare
+
+
 def test_sursa_si_interval():
     ev = [{"ok": True, "type": "forecast", "period": {"start": "2026-12-26", "end": "2026-12-28"}}]
     assert source_line(ev) == "Date: Open-Meteo; interval: 2026-12-26 → 2026-12-28."
@@ -121,6 +127,37 @@ def test_geocodare_tara_implicita():
             assert weather_api.geocode("Springfield")["status"] == "ambiguous"
             assert weather_api.geocode("Zorgon")["error_type"] == "not_found"
             assert weather_api.geocode("Sucheveny", tara="UA")["status"] == "unique"  # după confirmare
+
+
+def test_coordonate_doar_din_geocode():
+    place = {"name": "Suceava", "latitude": 47.6345, "longitude": 26.2543, "population": 92000}
+    twins = [{"name": "Springfield", "latitude": 39.8, "longitude": -89.6, "population": 114000},
+             {"name": "Springfield", "latitude": 37.2, "longitude": -93.3, "population": 169000}]
+    daily = {"time": []}
+    with mock.patch.object(weather_api, "_geocoded", set()), \
+            mock.patch.object(weather_api, "_search_places") as search, \
+            mock.patch.object(weather_api, "_cached_get", return_value=({"daily": daily}, False)) as api:
+        def forecast(lat, lon):
+            return weather_api.get_forecast(lat, lon, 3)
+
+        def history(lat, lon):
+            return weather_api.get_history(lat, lon, "2025-01-01", "2025-01-02")
+
+        for tool in (forecast, history):                       # înainte de geocode: eroare ca date, fără cerere la API
+            assert tool(47.6345, 26.2543)["error_type"] == "not_geocoded"
+        api.assert_not_called()
+        search.return_value = ([], False)
+        assert weather_api.geocode("Zorgon")["error_type"] == "not_found"
+        assert forecast(47.6345, 26.2543)["error_type"] == "not_geocoded"
+        search.return_value = ([place], False)
+        weather_api.geocode("Suceava")
+        for tool in (forecast, history):
+            assert tool(47.6345, 26.2543)["ok"] and tool(47.63, 26.25)["ok"]  # exact sau rotunjit la 2 zecimale
+            assert tool(47.70, 26.25)["error_type"] == "not_geocoded"         # alt loc, la ~7 km
+            assert tool(47.63, 26.35)["error_type"] == "not_geocoded"
+        search.return_value = (twins, False)
+        assert weather_api.geocode("Springfield")["status"] == "ambiguous"
+        assert forecast(39.8, -89.6)["ok"]                     # candidat ales de utilizator după precizare
 
 
 # ---------------------------------------------------------------- agent, retry, furnizori (cu model simulat)
@@ -175,6 +212,25 @@ def test_agent_reaminteste_instrumentele_o_data():
     assert res.raw_answer == "Gata." and res.tool_calls and res.steps == 3
 
 
+def test_agent_reia_dupa_coordonate_respinse():
+    class Session(FakeSession):
+        async def call_tool(self, name, args):
+            ok = name == "geocode"
+            text = json.dumps({"ok": ok} if ok else {"ok": False, "error_type": "not_geocoded", "error": "x"})
+            return NS(isError=False, content=[NS(type="text", text=text)])
+
+    llm = FakeLLM("a", [_msg(calls=[("get_history", "{}")]), _msg("Dă-mi coordonatele."),
+                        _msg(calls=[("geocode", "{}")]), _msg("Gata.")])
+    agent = _agent([llm], max_steps=6)
+    agent.session = Session()
+    res = asyncio.run(agent.ask("q"))
+    assert res.raw_answer == "Gata." and [n for n, _ in res.tool_calls] == ["get_history", "geocode"]
+    llm = FakeLLM("a", [_msg(calls=[("get_history", "{}")]), _msg("Renunț.")])  # reamintirea vine o singură dată
+    agent.set_llms([llm], False)
+    res = asyncio.run(agent.ask("q"))
+    assert res.raw_answer == "Renunț." and res.steps == 3
+
+
 def test_agent_failover_reia_intrebarea():
     bad = FakeLLM("cloud", [RuntimeError("quota")])
     good = FakeLLM("local", [_msg(calls=[("geocode", "{}")]), _msg("Răspuns local.")])
@@ -225,6 +281,54 @@ def test_retry_backoff_cu_jitter():
         except openai.RateLimitError:
             pass
     assert sleeps == []
+
+
+def test_interfata_grafica():
+    """Rulează pagina Streamlit cu un model și un agent simulate: răspuns, tabel, verificare, cache, erori."""
+    import logging
+    from contextlib import asynccontextmanager
+    from streamlit.testing.v1 import AppTest
+    from agent import core
+    logging.getLogger("streamlit").setLevel(logging.ERROR)
+
+    day = {"date": "2026-12-26", "weekday": "sâmbătă", "conditions": "senin", "temp_max_c": 5.0, "temp_min_c": -1.0,
+           "precipitation_mm": 0.0, "precip_probability_pct": 3, "wind_max_kmh": 9.0}
+    forecast = {"ok": True, "type": "forecast", "location": {"latitude": 47.63, "longitude": 26.25}, "daily": [day],
+                "period": {"start": "2026-12-26", "end": "2026-12-26"}, "summary": {}, "cached": True}
+    claims = [{"text": "maximă 5 °C", "value": "5", "unit": "°C", "status": "direct"},
+              {"text": "vânt 40 km/h", "value": "40", "unit": "km/h", "status": None}]
+    check = {"available": True, "total": 2, "confirmed": 1, "unconfirmed": claims[1:], "claims": claims}
+    replies = [core.AgentResult("", "Va fi senin.", 2, evidence=[forecast], verification=check, provider="fake"),
+               RuntimeError("503 high demand")]
+    seen = []
+
+    @asynccontextmanager
+    async def fake_open_agent(on_event=None, **_):
+        async def ask(question, history):
+            seen.append(history)
+            on_event("tool", "get_forecast", {}, forecast)
+            r = replies.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        yield NS(ask=ask)
+
+    status = {"name": "ollama", "llm": FakeLLM("ollama", []), "ok": True, "reason": "ok", "model": "fake", "local": True}
+    script = str(Path(core.ROOT) / "agent" / "gui.py")
+    with mock.patch.object(core, "open_agent", fake_open_agent), mock.patch.dict(os.environ, {"PROVIDER": "auto"}), \
+            mock.patch.object(llm_client, "check_all", return_value=[status]):
+        at = AppTest.from_file(script, default_timeout=30).run()
+        at.button(key="exemplu0").click().run()
+        assert not at.exception and "Va fi senin." in [m.value for m in at.markdown]
+        assert any("1/2 valori confirmate, 1 neconfirmate" in e.label for e in at.expander)
+        assert any("cache: 1/1" in c.value for c in at.caption)
+        assert any("Max °C" in d.value.columns for d in at.dataframe)
+        at.chat_input[0].set_value("Și duminică?").run()
+        assert [m["content"] for m in seen[1]][1] == "Va fi senin."       # istoricul ajunge la agent
+        assert not at.exception and "supraîncărcat" in at.error[0].value  # eroare explicată, fără traceback
+        status["ok"] = False
+        at = AppTest.from_file(script, default_timeout=30).run()
+        assert at.error and at.chat_input[0].disabled and any("Reverifică" in b.label for b in at.button)
 
 
 def test_env_int_robust():

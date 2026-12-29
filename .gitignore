@@ -10,3 +10,7 @@ cache/
 .claude/
 dist/
 .DS_Store
+
+dist/
+.claude/
+.DS_Store

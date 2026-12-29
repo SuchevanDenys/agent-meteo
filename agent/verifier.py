@@ -53,8 +53,13 @@ def derivation_pool(evidence):
     return sorted(set(round(p, 3) for p in out))
 
 
+# Modelul lasă uneori unitatea lipită de valoare („0%”, „12.4 °C”).
+_UNIT_SUFFIX = re.compile(r"(?<=\d)\s*(%|°\s*C|mm|km/h)$")
+
+
 def check_claim(value_str, pool, derive_from=()):
     """Returnează 'direct', 'derivat' sau None (neconfirmat)."""
+    value_str = _UNIT_SUFFIX.sub("", value_str.strip())
     try:
         v = float(value_str.replace(",", ".").replace("−", "-").strip())
     except ValueError:
